@@ -292,6 +292,10 @@ fixture server（`fixture-echo-server`）在工具 `safe_read` 的 `Tool._meta` 
 ### 4.4 SKILL
 
 - `client:get_skills` 返回 active refs，并排除 orphan/removed/disabled plugin refs。
+- **首装惰性兜底**（[skill.md §5/§8.5](../skill.md)；构造：MCP Server 已连接但尚未枚举，用延迟 / 失败 fixture 控制 `resources/list`）：任一 `client:get_skills` 触发枚举；在 SDK 文档化等待预算内完成且集合变化 → 响应含其技能，且 MUST 收到 `notify:update_skills`；超时 → 响应为当前活跃集合（首次且无既有 refs 时可为空），随后 MUST 收到 `notify:update_skills`（后续 `get_skills` 可见新技能为补充断言）。MUST NOT 因超时清空既有 refs。
+- **枚举失败保留缓存**（构造：先在正常连接下成功枚举并断言 refs 可见；随后在同一连接上让 `resources/list` 返回 JSON-RPC error / 超时，**不得**用断开连接构造）：`client:get_skills` 仍返回这些 refs、`client:get_skill` 仍成功、可见性无变化；失败仅体现为 SDK-local 诊断，协议无新增 wire 字段。只有该 source **成功完成的全量列表**中缺席的技能才移除。移除与孤儿可区分：被移除的技能在该 source 后续重连时不恢复，必须重新出现在成功列表中才会重新安装。
+- **重连恢复孤儿**（构造：kill MCP Server / 关闭 MCP transport → 确认断开；再 restart / stop→start / 重建 transport）：确认断开后（SDK 文档化去抖窗口之后）其 SKILL 从 `client:get_skills` 消失；重连并仍声明 → 重新枚举后恢复可见。此处重连指 Computer↔MCP Server，不是 Computer↔A2C Server 的 Socket.IO 重连。
+- **eager 首装可见性**：Agent 已在房间，MCP Server 后连接且 eager 枚举成功（不发 `ResourceListChanged`）→ MUST 收到 `notify:update_skills`；后续 `client:get_skills` 可见新技能作为补充断言。
 - 必选字段 `name`、`source`、`path`、`description` 存在。
 - `client:get_skill` 中的 invalid `name` 返回 `4016`。
 - Missing/orphan/removed name 返回 `4014`。

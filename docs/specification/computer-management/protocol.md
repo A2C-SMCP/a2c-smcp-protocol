@@ -30,7 +30,7 @@ Computer Management Plane 不定义：
 2. `client:get_config` MUST NOT 展开 secret 值、`.skillenv` 内容、OAuth token、API key、环境变量实际值或本地凭据文件内容。
 3. 禁用或移除的 MCP Server 的工具 MUST NOT 出现在后续 `client:get_tools` 响应中。
 4. 禁用或移除的 MCP Server 的工具 MUST NOT 被 `client:tool_call` 成功执行。
-5. 管理面使 MCP Server 不可用后，相关 MCP source SKILL MUST 从后续 `client:get_skills` 响应中消失或被排除为不可见孤儿。
+5. 管理面**禁用、移除或确认断开** MCP Server 后，相关 MCP source SKILL MUST 从后续 `client:get_skills` 响应中消失或被排除为不可见孤儿；连接存活时的 `resources/list` 枚举失败 / 超时**不属于**本行，按 [skill.md §5](../skill.md) 保留既有活跃集合。
 6. `client:get_resources` 对不存在的 `mcp_server` MUST 返回 `4014 MCP Server Not Found`；对未声明 `resources` capability 的 server MUST 返回 `4015 MCP Capability Not Supported`。
 
 ### 2.2 工具投影
