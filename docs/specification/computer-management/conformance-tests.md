@@ -292,6 +292,9 @@ fixture server（`fixture-echo-server`）在工具 `safe_read` 的 `Tool._meta` 
 ### 4.4 SKILL
 
 - `client:get_skills` 返回 active refs，并排除 orphan/removed/disabled plugin refs。
+- **首装惰性兜底**（[skill.md §5/§8.5](../skill.md)）：已连接但尚未枚举的 MCP source，首次 `client:get_skills` 触发枚举；SDK 超时内完成则其技能出现在响应中，超时则先返回当前活跃集合、枚举完成后以 `server:update_skills` 补齐；MUST NOT 返回伪空。
+- **枚举失败保留缓存**：连接存活时 `resources/list` 失败 / 超时 → 该 source 既有 active refs 保持不变、不标 orphan；失败作为部分失败诊断返回；只有**成功完成的全量列表**中缺席的技能才移除 / 标 orphan。
+- **重连恢复孤儿**：MCP Server 确认断开 → 其 SKILL 标 orphan；`restart` / 显式 stop→start / 传输层自动重连 → 重新枚举并取消 orphan（仍声明者恢复可见）。
 - 必选字段 `name`、`source`、`path`、`description` 存在。
 - `client:get_skill` 中的 invalid `name` 返回 `4016`。
 - Missing/orphan/removed name 返回 `4014`。

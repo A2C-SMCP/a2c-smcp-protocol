@@ -346,12 +346,17 @@ A2C-SMCP MCP Server 来源的 SKILL 安装生命周期：
 
 | 阶段 | 触发 | Computer 行为 |
 |---|---|---|
-| **首装** | MCP Server 首次连接 / 首次 `client:get_skills` | 遍历 `resources/list` → 过滤 `skill://` → 按 §3 三种 source 模式物化每个 SKILL 到本地 staging；读取 SKILL.md frontmatter；合成 name；注册到 Skill Registry |
+| **首装** | MCP Server 首次连接 **或** 首次 `client:get_skills` | 遍历 `resources/list` → 过滤 `skill://` → 按 §3 三种 source 模式物化每个 SKILL 到本地 staging；读取 SKILL.md frontmatter；合成 name；注册到 Skill Registry。两个触发为**并列 OR**：连接时 eager 发现；首次 `get_skills` 对「已连接但尚未枚举」的 source 做惰性兜底，触发枚举并在 SDK 自选超时内等待；超时返回当前活跃集合，枚举完成后以 `server:update_skills` 补齐（不得返回伪空、不得误标孤儿） |
 | **变更同步** | 收到 `ResourceListChangedNotification` 或 `ResourceUpdatedNotification(skill://...)` | 增量重装受影响 SKILL；发出 `server:update_skills` |
-| **孤儿标记** | MCP Server 断开 | 该 server 下所有 SKILL 标记孤儿（**不删**）；`get_skills` 响应中**排除**孤儿（Agent 视野消失） |
-| **孤儿恢复** | MCP Server 重连 + 仍声明该 SKILL | 取消孤儿标记，重新出现在 `get_skills` 中 |
+| **枚举失败（连接存活）** | `resources/list` 失败 / 超时，或单次枚举未完成 | 保留该 source 既有活跃集合与注册；**不标孤儿**；不视为权威空集；向调用方报部分失败诊断（不向 Agent 硬错误）。只有**成功完成的全量枚举**才是移除 / 孤儿的权威依据；失败列表不构成依据 |
+| **孤儿标记** | MCP Server **确认断开**（transport closed / server down） | 该 server 下所有 SKILL 标记孤儿（**不删**）；`get_skills` 响应中**排除**孤儿（Agent 视野消失） |
+| **孤儿恢复** | MCP Server 重连（含 `restart` / 显式 stop→start / 传输层自动重连）+ 仍声明该 SKILL | 重新枚举并取消孤儿标记，重新出现在 `get_skills` 中 |
 | **孤儿清理** | 用户主动操作 / Computer SDK 策略 | 物理删除；**协议不规定**何时清 |
 | **用户主动更新** | 用户通过 SDK 管理 UX 触发 | Computer 重新跑该 SKILL 的物化流程 |
+
+!!! note "枚举失败 ≠ 断开；短暂断线按孤儿→恢复"
+
+    枚举失败或超时（连接仍存活）不构成孤儿依据；只有确认断开（transport closed / server down）才标孤儿。已确认断开的短时重连按「孤儿标记 → 重连恢复」路径处理；去抖窗口由 SDK 自行决定，协议不强制。`ResourceUpdatedNotification(skill://...)` 指向单个技能时按增量更新处理，其失败不波及其他技能。
 
 !!! note "自动安装而非用户显式 opt-in"
 
@@ -648,7 +653,7 @@ User DropIn（用户手动放置/删除 或 SDK 管理 UX）：本地安装目�
 
 ### 8.4 Agent 主动拉取
 
-Agent 可在任何时候通过 `client:get_skills` 主动获取最新清单，无需等待通知。
+Agent 可在任何时候通过 `client:get_skills` 主动获取最新清单，无需等待通知。首次拉取可触发惰性首装：若存在已连接但尚未枚举的 MCP source，Computer 触发枚举并在 SDK 自选超时内等待；超时则先返回当前活跃集合，枚举完成后经 `server:update_skills` 补齐。
 
 ### 8.5 事件流时序图
 
@@ -663,8 +668,15 @@ sequenceDiagram
     A->>S: client:get_skills
     S->>C: client:get_skills (转发)
     C->>C: 读取 Skill Registry
-    C->>S: GetSkillsRet
+    opt 存在已连接但尚未首装的 MCP source
+        C->>C: 触发惰性首装（枚举 resources/list，SDK 自选超时）
+    end
+    C->>S: GetSkillsRet（超时则返回当前活跃集合）
     S->>A: GetSkillsRet
+    opt 枚举完成且集合变化
+        C->>S: server:update_skills
+        S->>A: notify:update_skills
+    end
 
     A->>S: client:get_skill(name)
     S->>C: client:get_skill (转发)
