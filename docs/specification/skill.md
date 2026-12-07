@@ -346,17 +346,19 @@ A2C-SMCP MCP Server 来源的 SKILL 安装生命周期：
 
 | 阶段 | 触发 | Computer 行为 |
 |---|---|---|
-| **首装** | MCP Server 首次连接 **或** 首次 `client:get_skills` | 遍历 `resources/list` → 过滤 `skill://` → 按 §3 三种 source 模式物化每个 SKILL 到本地 staging；读取 SKILL.md frontmatter；合成 name；注册到 Skill Registry。两个触发为**并列 OR**：连接时 eager 发现；首次 `get_skills` 对「已连接但尚未枚举」的 source 做惰性兜底，触发枚举并在 SDK 自选超时内等待；超时返回当前活跃集合，枚举完成后以 `server:update_skills` 补齐（不得返回伪空、不得误标孤儿） |
-| **变更同步** | 收到 `ResourceListChangedNotification` 或 `ResourceUpdatedNotification(skill://...)` | 增量重装受影响 SKILL；发出 `server:update_skills` |
-| **枚举失败（连接存活）** | `resources/list` 失败 / 超时，或单次枚举未完成 | 保留该 source 既有活跃集合与注册；**不标孤儿**；不视为权威空集；向调用方报部分失败诊断（不向 Agent 硬错误）。只有**成功完成的全量枚举**才是移除 / 孤儿的权威依据；失败列表不构成依据 |
-| **孤儿标记** | MCP Server **确认断开**（transport closed / server down） | 该 server 下所有 SKILL 标记孤儿（**不删**）；`get_skills` 响应中**排除**孤儿（Agent 视野消失） |
-| **孤儿恢复** | MCP Server 重连（含 `restart` / 显式 stop→start / 传输层自动重连）+ 仍声明该 SKILL | 重新枚举并取消孤儿标记，重新出现在 `get_skills` 中 |
+| **首装** | MCP Server 首次连接（eager） **或** 任一 `client:get_skills` 遇到该 source 尚未枚举（lazy） | 遍历 `resources/list` → 过滤 `skill://` → 按 §3 三种 source 模式物化每个 SKILL 到本地 staging；读取 SKILL.md frontmatter；合成 name；注册到 Skill Registry。连接时 eager 发现；`get_skills` 对「已连接但尚未枚举」的 source 做惰性兜底，触发枚举并在 SDK 自选超时内等待。**超时前完成** → 刷新 Registry 后返回，响应含新技能；**超时** → 返回当前活跃集合，枚举完成后以 `server:update_skills` 补齐。两种路径集合变化时均 MUST 发 `server:update_skills`（用于通知房间内其他 Agent；请求方可能收到与响应重复的通知，不构成错误）。不得因超时清空或遗漏既有 active refs（首次枚举且无既有 refs 时返回空集合是允许的） |
+| **变更同步** | 收到 `ResourceListChangedNotification` 或 `ResourceUpdatedNotification(skill://...)` | 增量重装受影响 SKILL；发出 `server:update_skills`。`ResourceListChanged` 后**成功完成的全量列表**是该 source 技能**移除**的权威依据：成功列表中缺席的技能移除（不是标孤儿）；失败列表不构成依据；`ResourceUpdatedNotification` 单个技能失败不波及其他技能 |
+| **枚举失败（连接存活）** | `resources/list` 失败 / 超时，或单次枚举未完成 | 保留该 source 既有 active refs 与注册；**不标孤儿、不移除**；不视为权威空集。失败作为 **SDK-local 部分失败诊断**（协议不新增 wire 字段，不向 Agent 硬错误）报告。失败列表不构成移除依据；只有**该 source 成功完成的全量列表**才是该 source 技能移除的权威依据 |
+| **孤儿标记** | MCP Server **确认断开**（transport closed / server down） | 该 server 下所有 SKILL 标记孤儿（**不删**）；`get_skills` 响应中**排除**孤儿（Agent 视野消失）。孤儿标记仅由确认断开触发，与枚举结果无关；确认断开后 MUST 在 SDK 文档化的去抖窗口内完成标记 |
+| **孤儿恢复** | MCP Server 重连（含 MCP Server 的 `restart` / 显式 stop→start / **Computer↔MCP Server 传输层**自动重连）+ 仍声明该 SKILL | 重新枚举并取消孤儿标记，重新出现在 `get_skills` 中。此处重连不含 Computer↔A2C Server 的 Socket.IO 重连 |
 | **孤儿清理** | 用户主动操作 / Computer SDK 策略 | 物理删除；**协议不规定**何时清 |
 | **用户主动更新** | 用户通过 SDK 管理 UX 触发 | Computer 重新跑该 SKILL 的物化流程 |
 
-!!! note "枚举失败 ≠ 断开；短暂断线按孤儿→恢复"
+!!! note "枚举失败 ≠ 断开；「伪空」与两条失败路径"
 
-    枚举失败或超时（连接仍存活）不构成孤儿依据；只有确认断开（transport closed / server down）才标孤儿。已确认断开的短时重连按「孤儿标记 → 重连恢复」路径处理；去抖窗口由 SDK 自行决定，协议不强制。`ResourceUpdatedNotification(skill://...)` 指向单个技能时按增量更新处理，其失败不波及其他技能。
+    枚举失败或超时（连接存活）不构成孤儿或移除依据；只有确认断开（transport closed / server down）才标孤儿。已确认断开的短时重连按「孤儿标记 → 重连恢复」路径处理；去抖窗口由 SDK 定义并 MUST 文档化，确认断开后 MUST 在该窗口内标孤儿。`ResourceUpdatedNotification(skill://...)` 指向单个技能时按增量更新处理，其失败不波及其他技能。
+
+    **「伪空 / 遗漏」指**：因枚举失败 / 超时把既有 active refs 清空或漏掉；首次枚举且本无既有 refs 时返回空集合不属于伪空。**枚举失败（整 source）**与**物化失败（单个技能）**是两条路径：后者按「物化失败处理」执行（该技能不进入 / 替换 Registry），不改变同 source 其他技能；本次澄清不改变物化失败时旧版本去留的既有语义。惰性兜底只覆盖**已连接**的 source；已配置但尚未连接的 source 由连接建立后的首装路径处理，`get_skills` 不负责启动它。
 
 !!! note "自动安装而非用户显式 opt-in"
 
@@ -549,11 +551,12 @@ Computer 推断 SKILL 子资源 `mime_type` **MUST** 确定、**MUST NOT** 依�
 
 **Computer 处理流程**：
 
-1. 从 Skill Registry 读取所有已安装且当前可用 SKILL
-2. 排除孤儿 SKILL（其来源当前不在线）
-3. 对每条 SKILL：从已 staged 的 SKILL.md frontmatter 读取元数据，填入 `A2CSkillRef`
-4. 按发现顺序返回（不排序、不去重）
-5. **不**读取 SKILL.md body——保持响应轻量
+1. 检查本 Computer 上「已连接但尚未枚举」的 MCP source：若有，触发惰性首装（枚举 `resources/list`），在 SDK 自选超时内等待；同一 source 的并发枚举 SHOULD single-flight，多 source 可并行，总等待预算由 SDK 定义并文档化
+2. 从 Skill Registry 读取所有已安装且当前可用 SKILL（超时路径取当前活跃集合）
+3. 排除孤儿 SKILL（其来源**确认断开**；连接存活时的枚举失败不在此列）
+4. 对每条 SKILL：从已 staged 的 SKILL.md frontmatter 读取元数据，填入 `A2CSkillRef`
+5. 按发现顺序返回（不排序、不去重）；超时路径在枚举完成后经 `server:update_skills` 补齐
+6. **不**读取 SKILL.md body——保持响应轻量
 
 ### `client:get_skill`
 
@@ -653,7 +656,7 @@ User DropIn（用户手动放置/删除 或 SDK 管理 UX）：本地安装目�
 
 ### 8.4 Agent 主动拉取
 
-Agent 可在任何时候通过 `client:get_skills` 主动获取最新清单，无需等待通知。首次拉取可触发惰性首装：若存在已连接但尚未枚举的 MCP source，Computer 触发枚举并在 SDK 自选超时内等待；超时则先返回当前活跃集合，枚举完成后经 `server:update_skills` 补齐。
+Agent 可在任何时候通过 `client:get_skills` 主动获取最新清单，无需等待通知。**任一** `client:get_skills` 若遇到本 Computer 上已连接但尚未枚举的 MCP source（按 **source 的首次发现**，不是全局首次请求），**MUST** 触发一次惰性首装：Computer 枚举 `resources/list` 并在 SDK 自选超时内等待；超时前完成则刷新 Registry 后返回（响应含新技能），超时则先返回当前活跃集合，枚举完成后经 `server:update_skills` 补齐；集合变化时 MUST 发 `server:update_skills` 通知房间内其他 Agent（请求方可能收到重复通知）。超时不得清空或遗漏既有 active refs；首次枚举且无既有 refs 时返回空集合是允许的。惰性兜底只覆盖已连接 source；已配置未连接的 source 由连接建立后的首装路径处理。同一 source 的并发枚举 SHOULD single-flight；总等待预算由 SDK 定义并文档化。
 
 ### 8.5 事件流时序图
 
@@ -667,14 +670,14 @@ sequenceDiagram
 
     A->>S: client:get_skills
     S->>C: client:get_skills (转发)
-    C->>C: 读取 Skill Registry
     opt 存在已连接但尚未首装的 MCP source
         C->>C: 触发惰性首装（枚举 resources/list，SDK 自选超时）
     end
-    C->>S: GetSkillsRet（超时则返回当前活跃集合）
+    C->>C: 读取 Skill Registry（超时则取当前活跃集合）
+    C->>S: GetSkillsRet
     S->>A: GetSkillsRet
     opt 枚举完成且集合变化
-        C->>S: server:update_skills
+        C->>S: server:update_skills（通知房间其他 Agent；请求方可能收到重复通知）
         S->>A: notify:update_skills
     end
 

@@ -395,12 +395,20 @@ Agent ←───────────────────────�
 **响应数据 (GetSkillsRet)**:
 ```python
 {
-    "skills": list[A2CSkillRef],  # 已安装且可用 SKILL（排除孤儿；不排序、不去重）
+    "skills": list[A2CSkillRef],  # 已安装且可用 SKILL（排除孤儿；不排序、不去重；惰性首装可能触发枚举，超时返回当前活跃集合）
     "req_id": str
 }
 ```
 
-**Computer 处理流程**：从 Skill Registry 读取所有可用 SKILL → 排除来源已断开的孤儿 → 按已 staged 的 SKILL.md frontmatter 填充 `A2CSkillRef` → 按发现顺序返回，**不**读取 body。
+**Computer 处理流程**：
+
+1. 若存在本 Computer 上「已连接但尚未枚举」的 MCP source，触发惰性首装（枚举 `resources/list`，SDK 自选超时）；超时则先返回当前活跃集合，枚举完成后发 `server:update_skills`
+2. 从 Skill Registry 读取所有可用 SKILL
+3. 排除来源**确认断开**的孤儿（连接存活时的枚举失败不在此列）
+4. 按已 staged 的 SKILL.md frontmatter 填充 `A2CSkillRef`
+5. 按发现顺序返回，**不**读取 body
+
+详见 [skill.md §5 / §7 / §8.5](skill.md)。
 
 #### `client:get_skill`
 
