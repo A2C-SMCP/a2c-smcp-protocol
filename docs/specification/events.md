@@ -402,7 +402,7 @@ Agent ←───────────────────────�
 
 **Computer 处理流程**：
 
-1. 若存在本 Computer 上「已连接但尚未枚举」的 MCP source，触发惰性首装（枚举 `resources/list`，SDK 自选超时）；超时则先返回当前活跃集合，枚举完成后发 `server:update_skills`
+1. 若存在本 Computer 上「已连接但尚未枚举」的 MCP source，触发惰性首装（枚举 `resources/list`，SDK 自选超时）；超时则先返回当前活跃集合，枚举完成后发 `server:update_skills`；超时前完成且集合变化时同样 MUST 发 `server:update_skills`
 2. 从 Skill Registry 读取所有可用 SKILL
 3. 排除来源**确认断开**的孤儿（连接存活时的枚举失败不在此列）
 4. 按已 staged 的 SKILL.md frontmatter 填充 `A2CSkillRef`

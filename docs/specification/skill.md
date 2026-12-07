@@ -555,7 +555,7 @@ Computer 推断 SKILL 子资源 `mime_type` **MUST** 确定、**MUST NOT** 依�
 2. 从 Skill Registry 读取所有已安装且当前可用 SKILL（超时路径取当前活跃集合）
 3. 排除孤儿 SKILL（其来源**确认断开**；连接存活时的枚举失败不在此列）
 4. 对每条 SKILL：从已 staged 的 SKILL.md frontmatter 读取元数据，填入 `A2CSkillRef`
-5. 按发现顺序返回（不排序、不去重）；超时路径在枚举完成后经 `server:update_skills` 补齐
+5. 按发现顺序返回（不排序、不去重）；集合变化时 MUST 发 `server:update_skills`（超时前完成时用于通知房间其他 Agent；超时路径在枚举完成后补齐）
 6. **不**读取 SKILL.md body——保持响应轻量
 
 ### `client:get_skill`
