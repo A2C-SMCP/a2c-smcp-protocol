@@ -1,6 +1,6 @@
 # 协议版本与握手
 
-**当前协议版本**: `0.5.1`
+**当前协议版本**: `0.5.2`
 
 A2C-SMCP 作为三方参与（Agent / Server / Computer）的协议，必须保证同一房间内的成员以兼容的协议版本通信。本规范定义协议版本号语义、兼容性判定规则，以及在 **Socket.IO 连接的 HTTP 层**完成的版本校验流程。
 
@@ -176,6 +176,14 @@ PATCH 仅允许：实现 bug 修复、错误信息文案打磨、文档勘误、
 ### 最近发布：v0.4.0
 
 `0.4.0` 已发布，两站 `latest` 均指向 `0.4.0`。它含三项变更：`client:put_blob` Agent→Computer 写入通道（protocol#12，新增事件 + 新错误码 `4019`，加性）；SKILL frontmatter `tags` 元数据（protocol#50，`A2CSkillRef.tags` 加性字段，无新事件/错误码）；ToolMeta Server 声明 tags（protocol#51，`Tool._meta["a2c_tool_meta"]` 声明层转正 + [§ToolMeta 三层合并规则](data-structures.md#toolmeta-三层合并规则)，无 wire 结构变化；对「Server 声明存在」场景从偶然透传改为白名单 reconcile，属 Computer 行为变更）。发布前进入的其它变更一并折入 0.4.0。
+
+### 最近发布：v0.5.2
+
+`0.5.2` 已发布，两站 `latest` 均指向 `0.5.2`。目标位为 **PATCH**（无 wire 变更），含一项管理面行为澄清：
+
+- **SKILL MCP 首装触发与枚举失败缓存**（protocol#88 / [Discussion #87](https://github.com/A2C-SMCP/a2c-smcp-protocol/discussions/87)）：首装触发 = 连接 eager **或** 任一 `client:get_skills` 遇到该 source 尚未枚举（按 source 首次发现）；惰性兜底触发枚举，SDK 自选超时，超时返回当前活跃集合并经 `server:update_skills` 补齐。枚举失败（连接存活）保留既有 active refs、不移除不标孤儿，仅 SDK-local 诊断；成功完成的全量列表是该 source 技能**移除**依据，**确认断开**才标孤儿，重连（MCP Server `restart` / stop→start / MCP transport 自动重连）重新枚举并恢复。去抖窗口 MUST 文档化；MCP transport 重连与 A2C Socket.IO 重连区分。
+
+发布前进入的其它变更一并折入 0.5.2。
 
 ### 最近发布：v0.5.1
 
